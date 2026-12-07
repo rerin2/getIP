@@ -1,5 +1,6 @@
 """대화형 CLI. 입력과 출력만 담당하고, 실제 조회는 서비스 계층에 맡긴다."""
 
+import sys  # 표준 출력 인코딩 설정
 from typing import Dict, List, Optional  # 타입 표기
 
 from getip import config  # 홉 수·목록 건수 설정
@@ -191,8 +192,22 @@ def create_probe(service: LookupService) -> ProbeService:
     return ProbeService(service.history, service.geo, origins)  # 측정 서비스
 
 
+def protect_output() -> None:
+    """출력을 파이프·파일로 돌릴 때 못 쓰는 글자가 있어도 죽지 않게 한다.
+
+    콘솔 창에서는 유니코드로 바로 써서 문제없지만, 리다이렉트하면 Windows 기본 인코딩(cp949)을 쓴다.
+    이때 '—' 같은 기호나 외국 ISP 이름의 글자를 만나면 UnicodeEncodeError로 프로그램이 끝난다.
+    exe는 PYTHONIOENCODING도 무시하므로 코드에서 직접 '?'로 바꾸게 설정한다.
+    """
+    for stream in (sys.stdout, sys.stderr):  # 표준 출력·오류
+        reconfigure = getattr(stream, "reconfigure", None)  # TextIOWrapper만 가진 메서드 (없거나 None인 출력은 건너뜀)
+        if reconfigure is not None:  # 설정 가능한 출력이면
+            reconfigure(errors="replace")  # 인코딩은 그대로 두고 못 쓰는 글자만 '?'로
+
+
 def main(service: Optional[LookupService] = None, probe: Optional[ProbeService] = None) -> None:
     """메뉴를 보여주고 종료 명령이 올 때까지 입력을 처리한다."""
+    protect_output()  # 리다이렉트 출력에서도 죽지 않게 (가장 먼저)
     service = service or create_service(*open_database())  # 없으면 기본 구성 (DB를 열 수 없으면 임시 DB)
     probe = probe or create_probe(service)  # 지연 측정 서비스
     print("=== IP & ISP 및 라우팅 조회 도구 ===")  # 제목

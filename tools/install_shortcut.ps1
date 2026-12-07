@@ -1,5 +1,5 @@
 ﻿# getIP 시작 메뉴 바로가기를 만들거나(기본) 지운다(-Remove).
-# 선행: .venv\Scripts\pyinstaller getip.spec --noconfirm 로 dist\getIP\getIP.exe 빌드
+# 선행: .venv\Scripts\pyinstaller getip.spec --noconfirm 로 dist\getIP.exe 빌드 (한 파일 exe)
 # 실행: powershell -ExecutionPolicy Bypass -File tools\install_shortcut.ps1 [-Remove]
 # 현재 사용자 시작 메뉴에만 만든다(관리자 권한 불필요).
 
@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'  # 오류가 나면 바로 멈춤
 
 $root = Split-Path -Parent $PSScriptRoot  # 저장소 폴더 (tools의 상위)
-$exe = Join-Path $root 'dist\getIP\getIP.exe'  # 빌드된 GUI 실행 파일
+$exe = Join-Path $root 'dist\getIP.exe'  # 빌드된 GUI 실행 파일 (6단계부터 한 파일)
 $programs = [Environment]::GetFolderPath('Programs')  # 현재 사용자 시작 메뉴\프로그램 폴더
 $link = Join-Path $programs 'getIP.lnk'  # 만들 바로가기 경로
 

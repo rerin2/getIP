@@ -123,6 +123,20 @@ def test_main_loop_dispatches_commands(service, capsys, monkeypatch):
     assert "[기록] 전체 1건" in out and out.rstrip().endswith("프로그램을 종료합니다.")  # 기록 화면과 종료 문구
 
 
+def test_main_survives_cp949_redirect(service, monkeypatch):
+    import io  # 가짜 출력 스트림
+    import sys  # 표준 출력 교체
+
+    raw = io.BytesIO()  # 리다이렉트된 파일 대신
+    redirected = io.TextIOWrapper(raw, encoding="cp949", errors="strict")  # Windows 리다이렉트와 같은 조건 ('—' 못 씀)
+    monkeypatch.setattr(sys, "stdout", redirected)  # 출력 교체
+    _feed(monkeypatch, "q")  # 바로 종료
+    cli.main(service)  # 예전에는 사용법 줄의 '—'에서 UnicodeEncodeError
+    redirected.flush()  # 버퍼 비움
+    out = raw.getvalue().decode("cp949")  # 받은 출력
+    assert "접속 측정 ? 지연" in out and out.rstrip().endswith("프로그램을 종료합니다.")  # '?'로 바뀌고 끝까지 출력
+
+
 # --- 지연 측정 ('l') ---
 
 def _probe(service, database):

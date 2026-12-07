@@ -56,6 +56,7 @@ DEFAULT_THEME = "system"  # 처음 실행 시 테마
 WINDOW_TITLE = "getIP"  # 데스크톱 창 제목
 WINDOW_SIZE = (1280, 800)  # 데스크톱 창 기본 크기 (가로, 세로)
 WINDOW_BG = {"light": "#f6f7f9", "dark": "#15181d"}  # 창이 처음 뜰 때 배경색 (theme.css의 --bg와 같은 값)
+WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"  # WebView2 런타임 설치 안내 주소 (없는 PC에서 보여줌)
 
 
 def data_dir() -> Path:

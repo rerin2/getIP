@@ -3,6 +3,9 @@
 실행:
   python -m getip.desktop            전용 창 (배포용)
   python -m getip.desktop --browser  기본 브라우저 탭 (개발용, Ctrl+C로 종료)
+
+WebView2 런타임이 없는 PC에서는 pywebview가 예전 IE 엔진으로 대체해 화면 코드(ES 모듈 등)가 돌지 않는다.
+그래서 창 대신 기본 브라우저로 열고, 안내 창의 [확인]을 누르면 종료한다 (6단계).
 """
 
 import argparse  # 실행 옵션
@@ -47,6 +50,40 @@ def run_browser(running: server.RunningServer) -> None:
         pass  # 정상 종료로 진행
 
 
+def webview2_available() -> bool:
+    """전용 창을 제대로 띄울 수 있는지. Windows에서는 pywebview가 WebView2(Edge Chromium) 엔진을 고를 때만 True."""
+    if sys.platform != "win32":  # 다른 운영체제는 pywebview가 알아서 고름
+        return True  # 판단하지 않음
+    try:
+        from webview.platforms import winforms  # 불러오는 순간 WebView2 설치 여부로 엔진을 정함 (창을 띄울 때 어차피 불러옴)
+    except Exception as exc:  # pythonnet·.NET 문제 등 어떤 이유든 창 모듈을 못 불러오면 창을 띄울 수 없음
+        print(f"[!] 창 모듈을 불러오지 못했습니다: {exc}", file=sys.stderr)  # exe에서는 desktop.log에 남음
+        return False  # 브라우저로 대체
+    if winforms.renderer != "edgechromium":  # IE(mshtml) 또는 다른 엔진으로 대체됨
+        print(f"[!] WebView2 런타임이 없어 브라우저로 엽니다 (pywebview 엔진: {winforms.renderer})", file=sys.stderr)  # 진단용
+        return False  # 브라우저로 대체
+    return True  # 정상
+
+
+def show_message(text: str, title: str = config.WINDOW_TITLE) -> None:
+    """Windows 안내 창을 띄우고 [확인]을 누를 때까지 기다린다. Windows가 아니면 표준 출력에 쓴다."""
+    if sys.platform != "win32":  # 다른 운영체제
+        print(text)  # 글자로 대신
+        return  # 끝
+    import ctypes  # Windows API 호출
+
+    MB_OK_INFORMATION = 0x00000040  # [확인] 버튼 + 정보 아이콘
+    ctypes.windll.user32.MessageBoxW(None, text, title, MB_OK_INFORMATION)  # 닫힐 때까지 멈춤
+
+
+def run_browser_fallback(running: server.RunningServer, notify=show_message, open_url=webbrowser.open) -> None:
+    """WebView2가 없을 때: 기본 브라우저로 화면을 열고, 안내 창이 닫히면 돌아온다 (호출한 쪽이 서버를 끔)."""
+    open_url(running.url)  # 브라우저 탭 열기 (토큰은 페이지에 들어 있어 주소만 열면 됨)
+    notify("이 PC에는 Microsoft Edge WebView2 런타임이 없어 기본 브라우저로 화면을 열었습니다.\n\n"
+           "브라우저에서 getIP를 쓰는 동안 이 창을 열어 두세요. [확인]을 누르면 getIP가 종료됩니다.\n\n"
+           f"전용 창으로 쓰려면 WebView2 런타임을 설치하세요:\n{config.WEBVIEW2_URL}")  # 안내 (닫으면 종료)
+
+
 def run_window(running: server.RunningServer) -> None:
     """pywebview 창으로 화면을 연다. 창을 닫으면 돌아온다."""
     import webview  # 창 라이브러리 (브라우저 모드에서는 필요 없으므로 여기서 불러옴)
@@ -77,8 +114,10 @@ def main(argv=None) -> int:
     try:
         if args.browser:  # 개발 모드
             run_browser(running)  # 브라우저 탭
-        else:  # 기본
+        elif webview2_available():  # 기본: WebView2가 있으면
             run_window(running)  # 전용 창
+        else:  # WebView2 없음
+            run_browser_fallback(running)  # 브라우저 + 안내 창
     finally:
         running.stop()  # 창을 닫거나 Ctrl+C를 누르면 서버도 종료
     return 0  # 정상 종료
