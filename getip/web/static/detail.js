@@ -1,7 +1,8 @@
 // 아래 상세 패널. 조회 결과 하나를 항목: 값 표로 보여준다. 외부 문자열은 textContent로만 넣는다.
 
+import { renderEstimate } from './estimate.js'; // 추정 위치 묶음 (5단계)
 import { shortTime } from './history.js'; // 시각 표시
-import { renderProbeSection } from './probe.js'; // 지연 측정·경로 추적 부분
+import { renderProbeSection } from './probe.js'; // 접속 측정·경로 추적 부분
 
 // 값이 비었으면 '-' 표시
 function text(value) {
@@ -41,7 +42,7 @@ function otherIps(result, onPickIp) {
 }
 
 // el: 패널 본문, result: 조회 결과 JSON, onPickIp(target, ip): 다른 IP 선택 시
-// probe: {handlers: {onLatency, onTrace, onStopTrace}, state: {latencyBusy, tracing}, factors} — 없으면 측정 부분 생략
+// probe: {handlers: {onLatency(접속 측정), onTrace, onStopTrace}, state: {latencyBusy, tracing}, factors} — 없으면 측정 부분 생략
 export function renderDetail(el, result, { onPickIp, probe }) {
   const geo = result.geo || {}; // 위치 정보가 없으면 빈 객체
   const dl = document.createElement('dl'); // 표
@@ -49,18 +50,21 @@ export function renderDetail(el, result, { onPickIp, probe }) {
 
   addRow(dl, '대상', result.target.host); // 정리된 호스트
   addRow(dl, 'IP', result.all_ips.length > 1 ? otherIps(result, onPickIp) : result.ip); // IP (여러 개면 고르기)
-  addRow(dl, '국가', geo.country ? `${geo.country}${geo.country_code ? ` (${geo.country_code})` : ''}` : null); // 국가와 코드
-  addRow(dl, '도시', geo.city); // 도시
+  addRow(dl, '국가 (DB)', geo.country ? `${geo.country}${geo.country_code ? ` (${geo.country_code})` : ''}` : null); // 위치 DB의 국가와 코드
+  addRow(dl, '도시 (DB)', geo.city); // 위치 DB의 도시 (추정 위치와 다를 수 있음)
   addRow(dl, 'ISP', geo.isp); // 인터넷 사업자
   addRow(dl, '조직', geo.org); // 조직
   addRow(dl, 'ASN', geo.asn); // AS 번호
   addRow(dl, '호스팅', geo.is_hosting == null ? null : geo.is_hosting ? '예 (데이터센터 대역)' : '아니오'); // 데이터센터 여부
-  addRow(dl, '좌표', geo.lat == null ? null : `${geo.lat}, ${geo.lon}`); // 위도, 경도
+  addRow(dl, '좌표 (DB)', geo.lat == null ? null : `${geo.lat}, ${geo.lon}`); // 위치 DB의 위도, 경도
   addRow(dl, '역방향 DNS', result.reverse_dns); // PTR 이름
   addRow(dl, '조회 시각', shortTime(result.created_at)); // 언제
   addRow(dl, '입력', result.target.raw); // 입력 원문
 
-  const parts = [dl]; // 패널에 넣을 요소들
+  const parts = []; // 패널에 넣을 요소들
+  const est = renderEstimate(result.estimate); // 추정 위치 (맨 위: 이 화면의 결론)
+  if (est) parts.push(est); // 있으면 추가
+  parts.push(dl); // 상세 표
   if (result.warnings && result.warnings.length) {
     const box = document.createElement('div'); // 경고 상자
     box.className = 'warnings'; // 노란 바탕
@@ -76,7 +80,7 @@ export function renderDetail(el, result, { onPickIp, probe }) {
   if (probe) parts.push(renderProbeSection(result, probe.handlers, probe.state, probe.factors)); // 측정 버튼·결과
   const note = document.createElement('p'); // 한계·전달 안내 (설계 5절)
   note.className = 'note'; // 작은 글자
-  note.textContent = '위치는 ip-api.com 데이터베이스 기준이라 실제 서버 위치와 다를 수 있습니다(CDN은 접속 지점 위치). 조회한 IP는 ip-api.com에 암호화되지 않은 채 전달됩니다.'; // 안내 문구
+  note.textContent = '(DB) 항목은 ip-api.com 데이터베이스 값이고, 추정 위치는 위 근거(CDN 판별·접속 거점·지연·경로)로 다시 계산한 값입니다. 조회한 IP는 ip-api.com에 암호화되지 않은 채 전달됩니다.'; // 안내 문구
   parts.push(note); // 추가
 
   el.replaceChildren(...parts); // 패널 교체

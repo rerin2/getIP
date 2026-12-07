@@ -25,6 +25,10 @@ LATENCY_TCP_PORTS = (443, 80)  # TCP 연결 시간을 잴 포트 (앞의 포트�
 LATENCY_TCP_TIMEOUT_SEC = 1.5  # TCP 연결 한 번을 기다리는 최대 시간(초)
 LATENCY_PING_WAIT_MS = 1000  # ping 한 번의 응답 대기 시간(ms)
 
+EDGE_TIMEOUT_SEC = 3  # 엣지 확인(HTTP HEAD) 응답 대기 시간(초)
+
+ESTIMATE_NEAR_HOP_MS = 3  # 마지막 홉과 대상의 지연 차이가 이 이하면 '대상 근처'로 봄 (설계 4.5절)
+
 FIBER_KM_PER_MS = 100  # RTT 1ms당 최대 거리(km): 광섬유 속 빛은 1ms에 약 200km, 왕복이므로 절반 → 물리적 상한
 REALISTIC_KM_PER_MS = 65  # RTT 1ms당 현실적 최대 거리(km): 실측(2026-11-19, 서울→비CDN 서버 6곳 25~62km/ms)의 최댓값에 여유를 둠. 이 원 밖이면 가능성 낮음
 EARTH_HALF_CIRCUMFERENCE_KM = 20015  # 지구 둘레의 절반(평균 반지름 기준): 어떤 두 지점도 이보다 멀 수 없음

@@ -107,25 +107,27 @@ function showResult(result) {
   renderDetail(detailEl, result, detailOptions()); // 상세 패널
   const shown = map.showResult(result); // 지도 마커
   map.showProbe(result); // 저장된 반경 원·경로 (없으면 지움)
-  setNotice(shown ? tileNotice() : '이 IP는 위치 정보가 없어 지도에 표시하지 않았습니다.'); // 좌표 없음 안내
+  const rttOnly = result.estimate && result.estimate.basis === 'rtt'; // 지점은 모르고 반경만 앎
+  setNotice(shown ? tileNotice() : rttOnly ? '추정 지점을 알 수 없어 지연 반경 원만 표시했습니다.' : '이 IP는 위치 정보가 없어 지도에 표시하지 않았습니다.'); // 좌표 없음 안내
 }
 
-// --- 지연 측정·경로 추적 (D12: 버튼을 눌렀을 때만) ---
+// --- 접속 측정·경로 추적 (D12·D3: 버튼을 눌렀을 때만) ---
 
-// [지연 측정]: 서버가 TCP·ping으로 재고 기록에 덧붙인 결과를 받아 다시 표시
+// [접속 측정]: 서버가 TCP·ping으로 지연을 재고 HTTP 헤더로 CDN 거점을 확인해 기록에 덧붙인 결과를 받아 다시 표시
 async function measureLatency() {
   const id = state.lastResult && state.lastResult.id; // 대상 기록
   if (id == null || state.probe.latencyBusy) return; // 저장 안 된 결과, 측정 중이면 무시
   state.probe.latencyBusy = true; // 시작
   redrawDetail(); // 버튼을 '측정 중'으로
-  setStatus('지연 측정 중… (몇 초 걸립니다)'); // 안내
+  setStatus('접속 측정 중… (몇 초 걸립니다)'); // 안내
   try {
-    const result = await api(`/api/lookup/${id}/latency`, { method: 'POST' }); // 측정 + 저장
+    const result = await api(`/api/lookup/${id}/measure`, { method: 'POST' }); // 측정 + 저장
     if (state.lastResult && state.lastResult.id === id) showResult(result); // 그 사이 다른 기록을 열지 않았으면 표시
     const v = result.latency_view; // 요약
-    setStatus(v && v.min_ms != null ? `지연 최소 ${v.min_ms} ms` : '응답이 없어 지연을 재지 못했습니다 (방화벽이 막았을 수 있음).', !(v && v.min_ms != null)); // 결과 안내
+    const edge = result.edge && result.edge.status === 'found' ? ` · CDN 거점 ${result.edge.code}` : ''; // 거점을 찾았으면 덧붙임
+    setStatus(v && v.min_ms != null ? `지연 최소 ${v.min_ms} ms${edge}` : `응답이 없어 지연을 재지 못했습니다 (방화벽이 막았을 수 있음).${edge}`, !(v && v.min_ms != null)); // 결과 안내
   } catch (e) {
-    setStatus(`지연 측정 실패: ${e.message}`, true); // 실패 사유
+    setStatus(`접속 측정 실패: ${e.message}`, true); // 실패 사유
   } finally {
     state.probe.latencyBusy = false; // 끝
     redrawDetail(); // 버튼 복구

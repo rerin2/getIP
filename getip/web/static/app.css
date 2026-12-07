@@ -127,6 +127,7 @@ button.link { border: none; background: none; color: var(--accent); padding: 0 4
 .mk-target { stroke: var(--marker-target); fill: var(--marker-target); fill-opacity: .55; stroke-width: 2; }
 .mk-me { stroke: var(--marker-me); fill: var(--marker-me); fill-opacity: .55; stroke-width: 2; }
 .mk-route { stroke: var(--route); fill: none; stroke-width: 1.5; stroke-dasharray: 6 6; }
+.mk-db { stroke: var(--marker-db); fill: var(--marker-db); fill-opacity: .25; stroke-width: 2; stroke-dasharray: 3 3; } /* 믿지 않는 DB 위치 (5단계) */
 .mk-conn { stroke: var(--marker-conn); fill: var(--marker-conn); fill-opacity: .5; stroke-width: 1.5; }
 .mk-conn.dim { stroke-opacity: .25; fill-opacity: .12; }
 .mk-conn.hot { stroke: var(--marker-target); fill: var(--marker-target); fill-opacity: .7; }
@@ -182,6 +183,21 @@ button.link { border: none; background: none; color: var(--accent); padding: 0 4
 .warnings { margin: 6px 0; padding: 6px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); }
 .warnings ul { margin: 0; padding-left: 18px; }
 .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+
+/* 추정 위치 묶음 (5단계): 결론 한 줄 + 신뢰도 배지 + 근거 목록 */
+.estimate { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-alt); }
+.estimate-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.estimate-head strong { word-break: break-all; }
+.badge { padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+.badge.conf-high { background: var(--ok-bg); color: var(--ok); }
+.badge.conf-medium { background: var(--info-bg); color: var(--accent); }
+.badge.conf-low { background: var(--warn-bg); color: var(--warn); }
+.badge.conf-unknown { background: var(--panel); color: var(--muted); border: 1px solid var(--border); }
+.evidence { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.evidence li { margin: 2px 0; word-break: break-all; }
+.evidence .role { display: inline-block; min-width: 2.6em; margin-right: 6px; color: var(--muted); }
+.evidence li.role-chosen .role { color: var(--ok); font-weight: 600; }
+.evidence li.role-rejected { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--border); }
 /* 측정 부분 (지연·경로 추적) */
 .probe { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
 .probe-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }

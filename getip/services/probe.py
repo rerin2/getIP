@@ -1,17 +1,21 @@
-"""능동 측정(지연·경로 추적)을 조회 기록에 덧붙인다. 사용자가 버튼을 눌렀을 때만 실행한다(D12).
+"""능동 측정(접속 측정 = 지연 + 엣지 확인, 경로 추적)을 조회 기록에 덧붙인다. 사용자가 버튼을 눌렀을 때만 실행한다(D12, D3).
 
 대상 서버에 직접 패킷을 보내므로 대상 로그에 내 IP가 남을 수 있다 (설계 5절 '능동 접속').
 """
 
 import threading  # 동시에 하나의 경로 추적만 실행
+from concurrent.futures import ThreadPoolExecutor  # 지연 측정과 엣지 확인을 동시에
 from dataclasses import replace  # 결과에 측정값을 덧붙인 사본
 from datetime import datetime, timezone  # 측정 시각
 from typing import Callable, Iterator, List, Optional  # 타입 표기
 
 from getip import config  # 홉 위치 조회 대기 시간
+from getip.cdn import edge_hint  # 엣지 확인 (HTTP 헤더)
+from getip.estimate.estimator import estimate  # 추정 (요약 컬럼 저장용)
 from getip.geo.base import GeoLookupError, GeoRateLimitError  # 위치 조회 실패 예외
 from getip.geo.cached import CachedGeo, is_public_ip  # 위치 조회, 공인 IP 판별
-from getip.models import Hop, LatencyReport, LatencyResult, LookupResult, Origin, TraceEvent, TraceReport  # 데이터 클래스
+from getip.models import (EdgeReport, Hop, LatencyReport, LatencyResult, LookupResult, Origin,  # 데이터 클래스
+                          TraceEvent, TraceReport)
 from getip.probe import latency  # 지연 측정
 from getip.probe.traceroute import TraceRun  # 경로 추적 실행
 from getip.services.origin import OriginService  # 시작점(내 위치)
@@ -93,12 +97,14 @@ class ProbeService:
 
     def __init__(self, history: HistoryStore, geo: CachedGeo, origins: OriginService,
                  measure: Callable[[str], List[LatencyResult]] = latency.measure,
-                 start_run: Callable[[str], TraceRun] = TraceRun):
+                 start_run: Callable[[str], TraceRun] = TraceRun,
+                 probe_edge: Optional[Callable[[str], EdgeReport]] = None):
         self.history = history  # 조회 기록
         self.geo = geo  # 홉 위치 조회
         self.origins = origins  # 시작점
         self._measure = measure  # 지연 측정 함수 (테스트에서 바꿈)
         self._start_run = start_run  # 추적 시작 함수 (테스트에서 바꿈)
+        self._probe_edge = probe_edge or edge_hint.probe  # 엣지 확인 함수 (만들 때 찾으므로 테스트가 모듈 함수를 바꿔 끼울 수 있음)
         self._active: Optional[TraceSession] = None  # 실행 중인 추적
         self._lock = threading.Lock()  # _active 보호
 
@@ -109,13 +115,24 @@ class ProbeService:
             raise RecordNotFoundError("기록을 찾을 수 없습니다.")  # 화면에서 404
         return result  # 결과
 
-    def measure_latency(self, record_id: int) -> LookupResult:
-        """기록의 IP로 지연을 재고 결과를 그 기록에 덧붙여 저장한다."""
+    def _save(self, result: LookupResult) -> None:
+        """기록을 갱신한다. 추정 좌표·신뢰도 요약 컬럼도 함께 바꾼다."""
+        self.history.update(result, estimate(result))  # 결과 전체 + 요약
+
+    def _edge(self, ip: str) -> EdgeReport:
+        """엣지 확인. 사설 IP는 CDN일 수 없으므로 접속하지 않는다."""
+        return self._probe_edge(ip) if is_public_ip(ip) else edge_hint.skipped()  # 공인 IP만
+
+    def measure(self, record_id: int) -> LookupResult:
+        """접속 측정: 기록의 IP로 지연(TCP+ICMP)과 CDN 거점(HTTP 헤더)을 동시에 확인해 그 기록에 덧붙여 저장한다."""
         result = self._record(record_id)  # 대상 기록
-        results = self._measure(result.ip)  # TCP + ICMP 측정 (몇 초 걸림)
+        with ThreadPoolExecutor(max_workers=2) as pool:  # 두 측정은 서로 독립
+            edge_future = pool.submit(self._edge, result.ip)  # 엣지 확인 (최대 몇 초)
+            results = self._measure(result.ip)  # TCP + ICMP 측정 (몇 초 걸림)
+            edge = edge_future.result()  # 엣지 결과 (예외 없이 status로 실패를 알림)
         report = LatencyReport(measured_at=_now(), origin=self.origins.origin(), results=results)  # 측정 위치와 함께
-        updated = replace(self._record(record_id), latency=report)  # 측정 중 다른 변경(추적 저장)을 덮어쓰지 않게 다시 읽음
-        self.history.update(updated)  # 저장
+        updated = replace(self._record(record_id), latency=report, edge=edge)  # 측정 중 다른 변경(추적 저장)을 덮어쓰지 않게 다시 읽음
+        self._save(updated)  # 저장
         return updated  # 화면용
 
     def start_trace(self, record_id: int) -> TraceSession:
@@ -145,4 +162,4 @@ class ProbeService:
                 self._active = None  # 해제
         result = self.history.get(session.record_id)  # 최신 기록 (그 사이 지연 측정이 저장됐을 수 있음)
         if result is not None:  # 기록이 아직 있으면 (추적 중 삭제됐으면 저장하지 않음)
-            self.history.update(replace(result, trace=report))  # 덧붙여 저장
+            self._save(replace(result, trace=report))  # 덧붙여 저장 (마지막 홉이 추정에 쓰이므로 요약도 갱신)

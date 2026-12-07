@@ -4,6 +4,7 @@ from typing import Dict, List, Optional  # 타입 표기
 
 from getip import config  # 홉 수·목록 건수 설정
 from getip.cli.connections_view import handle_connections  # 프로그램 연결 표
+from getip.cli.estimate_view import format_edge, format_estimate  # CDN 거점·추정 위치 출력
 from getip.cli.history_view import handle_history  # 기록 보기 화면
 from getip.cli.probe_view import ACTIVE_NOTICE, format_trace_summary, handle_latency  # 지연 측정 화면
 from getip.cli.probe_view import format_latency as format_latency_lines  # 지연 측정 결과 줄 (홉 지연용 format_latency와 구분)
@@ -52,9 +53,13 @@ def format_result(result: LookupResult) -> Dict[str, object]:
         lines["Error" if number == 1 else f"Error {number}"] = warning  # 첫 번째는 기존과 같은 항목 이름
     for number, line in enumerate(format_latency_lines(result), start=1):  # 지연 측정 결과가 있으면 (기록 보기)
         lines[f"Latency {number}"] = line  # 줄마다 항목
+    edge = format_edge(result.edge)  # CDN 거점 확인 결과
+    if edge:  # 접속 측정한 기록이면
+        lines["Edge"] = edge  # 한 줄
     trace = format_trace_summary(result.trace)  # 경로 추적 요약
     if trace:  # 추적한 기록이면
         lines["Trace"] = trace  # 한 줄
+    lines.update(format_estimate(result))  # 추정 위치·신뢰도·근거 (5단계)
     return lines  # 출력용 묶음
 
 
@@ -176,7 +181,7 @@ def handle_lookup(service: LookupService, text: str) -> Optional[LookupResult]:
     result = service.lookup(lookup_target, selected_ip, ip_list)  # 조회 + 기록 저장
     print_lines(format_result(result))  # 결과 출력
     if result.id is not None:  # 기록에 저장됐으면
-        print(f"[*] 기록 #{result.id} 로 저장되었습니다. ('h' 기록 보기, 'l' 이 대상 지연 측정)")  # 기록 번호 안내
+        print(f"[*] 기록 #{result.id} 로 저장되었습니다. ('h' 기록 보기, 'l' 이 대상 접속 측정)")  # 기록 번호 안내
     return result  # 'l' 명령이 쓸 마지막 결과
 
 
@@ -194,7 +199,7 @@ def main(service: Optional[LookupService] = None, probe: Optional[ProbeService] 
     print("- URL 또는 도메인 입력: 해당 주소 IP/ISP 조회")  # 사용법 1
     print("- 'm' 입력: 현재 기기의 공인 IP 조회")  # 사용법 2
     print("- 't' 입력: 라우팅 추적 (Traceroute) 실행")  # 사용법 3
-    print("- 'l' 입력: 마지막 조회 대상의 지연 측정 (대상 서버에 직접 접속)")  # 사용법 3-1
+    print("- 'l' 입력: 마지막 조회 대상의 접속 측정 — 지연 + CDN 거점 (대상 서버에 직접 접속)")  # 사용법 3-1
     print("- 'h' 입력: 조회 기록 보기")  # 사용법 4
     print("- 'c' 입력: 이 PC의 프로그램별 연결 보기")  # 사용법 5
     print("- 'q' 입력: 프로그램 종료")  # 사용법 6
@@ -205,7 +210,7 @@ def main(service: Optional[LookupService] = None, probe: Optional[ProbeService] 
 
     while True:  # 종료 명령 전까지 반복
         try:
-            text = input("\n[입력 대기] 도메인/URL, m(내 IP), t(라우팅 추적), l(지연), h(기록), c(연결), q(종료) : ").strip()  # 명령 입력
+            text = input("\n[입력 대기] 도메인/URL, m(내 IP), t(라우팅 추적), l(접속 측정), h(기록), c(연결), q(종료) : ").strip()  # 명령 입력
             command = text.lower()  # 대소문자 구분 없이 비교
             if command in ("q", "exit"):  # 종료 명령
                 print("프로그램을 종료합니다.")  # 종료 안내
@@ -216,7 +221,7 @@ def main(service: Optional[LookupService] = None, probe: Optional[ProbeService] 
                 handle_my_ip(service)  # 실행
             elif command == "t":  # 경로 추적
                 handle_trace(service)  # 실행
-            elif command == "l":  # 마지막 조회 대상 지연 측정
+            elif command == "l":  # 마지막 조회 대상 접속 측정 (지연 + CDN 거점)
                 last = handle_latency(probe, last) or last  # 측정 + 저장 (실패하면 이전 결과 유지)
             elif command == "c":  # 프로그램 연결 보기
                 handle_connections(connections)  # 실행

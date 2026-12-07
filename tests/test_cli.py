@@ -148,5 +148,16 @@ def test_latency_command_measures_last_lookup(service, database, capsys, monkeyp
     out = capsys.readouterr().out  # 화면 출력
     assert "TCP 443: 최소 24 ms (4회 중 1회 응답)" in out and "ICMP (ping): 응답 없음 (4회 시도)" in out  # 방법별 결과
     assert "반경: 현실 추정" in out and "DB 위치까지: 0 km" in out and "기록 #1에 저장" in out  # 요약과 저장
+    assert "CDN 거점: 확인 못 함" in out and "추정 위치: Seoul, KR (신뢰도 높음)" in out  # 엣지 결과와 측정 후 추정
     lines = cli.format_result(service.history.get(1))  # 기록 다시 보기
     assert lines["Latency 1"].startswith("TCP 443") and "Trace" not in lines  # 기록 상세에 지연 포함, 추적 없음
+    assert lines["Edge"].startswith("CDN 거점") and lines["Confidence"] == "높음"  # 엣지·신뢰도 항목
+
+
+def test_format_result_estimate_hint_uses_cli_commands(service):
+    from getip.net.target import normalize  # 조회 대상 만들기
+
+    result = service.lookup(normalize("8.8.8.8"), "8.8.8.8", ["8.8.8.8"])  # 측정 없는 조회
+    lines = cli.format_result(result)  # 출력 묶음
+    assert lines["Estimate"] == "Seoul, KR" and lines["Confidence"] == "보통"  # DB만, 미검증
+    assert lines["Evidence 1"].startswith("[채택] 위치 DB") and "'l' 명령" in lines["Hint"]  # 근거, CLI 명령으로 바꾼 안내

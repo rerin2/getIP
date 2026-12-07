@@ -7,6 +7,7 @@ from pathlib import Path  # 경로 객체
 from typing import Callable, List, Optional, Tuple  # 타입 표기
 
 from getip import config  # 타임아웃·캐시 기간
+from getip.estimate.estimator import estimate  # 추정 (요약 컬럼 저장용)
 from getip.geo import ip_api  # 기본 위치 공급자
 from getip.geo.base import GeoLookupError  # 위치 조회 실패 예외
 from getip.geo.cached import CachedGeo  # 캐시가 붙은 위치 조회
@@ -57,7 +58,7 @@ class LookupService:
         result = LookupResult(target=target, ip=ip, all_ips=list(all_ips), geo=geo,
                               reverse_dns=reverse_name, warnings=warnings)  # 결과 조립
         try:
-            self.history.save(result)  # 기록 저장 (result.id가 채워짐)
+            self.history.save(result, estimate(result))  # 기록 저장 (result.id가 채워짐), 추정 요약 컬럼 포함
         except (sqlite3.Error, OSError) as exc:  # DB 잠김, 디스크 오류 등
             result.warnings.append(f"기록 저장 실패: {exc}")  # 조회 결과는 그대로 보여줌
         return result  # 최종 결과

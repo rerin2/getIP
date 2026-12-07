@@ -122,16 +122,30 @@ def _probe_client(service, settings, run=None):
     return TestClient(app, base_url=BASE, headers={TOKEN_HEADER: TOKEN})  # 클라이언트
 
 
-def test_latency_endpoint_adds_view(service, settings):
+def test_measure_endpoint_adds_view(service, settings):
     client = _probe_client(service, settings)  # 클라이언트
     record = client.post("/api/lookup", json={"target": "8.8.8.8"}).json()  # 조회 (측정 없음, D12)
     assert record["latency"] is None and record["latency_view"] is None  # 자동 측정 안 함
-    body = client.post(f"/api/lookup/{record['id']}/latency").json()  # 버튼
+    body = client.post(f"/api/lookup/{record['id']}/measure").json()  # 버튼
     view = body["latency_view"]  # 화면용 요약
     assert view["min_ms"] == 10.0 and view["upper_km"] == 10 * config.FIBER_KM_PER_MS  # 두 방법 중 최솟값 기준
     assert view["typical_km"] == 10 * config.REALISTIC_KM_PER_MS and view["db_distance_km"] == 0  # 가짜 위치가 모두 서울 좌표
     assert client.get(f"/api/history/{record['id']}").json()["latency"]["results"][0]["method"] == "tcp:443"  # 저장됨
-    assert client.post("/api/lookup/999/latency").status_code == 404  # 없는 기록
+    assert body["edge"]["status"] == "no_hint" and body["edge"]["place"] is None  # 엣지 확인 결과 (conftest 가짜 응답)
+    assert body["estimate"]["basis"] == "geo_db" and body["estimate"]["confidence"] == "high"  # 측정 후 DB 위치 검증됨
+    assert record["estimate"]["db_status"] == "unverified"  # 측정 전에는 미검증
+    assert client.post("/api/lookup/999/measure").status_code == 404  # 없는 기록
+
+
+def test_lookup_estimate_for_cdn(client, provider, monkeypatch):
+    from conftest import make_geo  # 테스트용 위치 정보
+
+    monkeypatch.setattr(provider, "lookup", lambda ip="", timeout=5: make_geo(ip, city="Toronto", lat=43.65, lon=-79.38,
+                                                                              asn="AS13335 Cloudflare, Inc."))  # Cloudflare IP
+    body = client.post("/api/lookup", json={"target": "104.16.123.96"}).json()  # 조회
+    est = body["estimate"]  # 추정
+    assert est["cdn"] == "Cloudflare" and est["db_status"] == "ignored" and est["lat"] is None  # DB 위치 버림
+    assert "[접속 측정]" in est["hint"] and body["edge"] is None  # 버튼을 누르기 전에는 접속하지 않음 (D3)
 
 
 def test_trace_stream_lines(service, settings):

@@ -4,7 +4,7 @@ import json  # 결과 전체를 JSON 문자열로 저장
 from datetime import datetime  # 저장된 시각 문자열 복원
 from typing import List, Optional  # 타입 표기
 
-from getip.models import HistoryEntry, LookupResult, result_from_dict, result_to_dict  # 데이터 클래스와 변환 함수
+from getip.models import HistoryEntry, LocationEstimate, LookupResult, result_from_dict, result_to_dict  # 데이터 클래스와 변환 함수
 from getip.storage.db import Database  # DB 연결
 
 
@@ -25,13 +25,13 @@ class HistoryStore:
         """이 기록이 쓰는 DB (같은 DB에 설정을 저장할 때 사용)."""
         return self._db  # DB 객체
 
-    def save(self, result: LookupResult) -> int:
-        """조회 결과를 저장하고 기록 번호를 돌려준다. result.id도 채운다."""
+    def save(self, result: LookupResult, estimate: Optional[LocationEstimate] = None) -> int:
+        """조회 결과를 저장하고 기록 번호를 돌려준다. result.id도 채운다. estimate는 요약 컬럼(추정 좌표·신뢰도)용."""
         geo = result.geo  # 위치 정보 (없을 수 있음)
         with self._db.connect() as conn:  # 연결 열기
             cursor = conn.execute(
                 "INSERT INTO lookups(created_at, input, host, ip, country, city, isp, asn,"
-                " est_lat, est_lon, result_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " est_lat, est_lon, confidence, result_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     result.created_at.isoformat(),  # 조회 시각
                     result.target.raw,  # 입력 원문
@@ -41,23 +41,25 @@ class HistoryStore:
                     geo.city if geo else None,  # 목록 표시용 도시
                     geo.isp if geo else None,  # 목록 표시용 사업자
                     geo.asn if geo else None,  # 검색용 ASN
-                    geo.lat if geo else None,  # 지도 표시용 위도 (추정 엔진 도입 전에는 DB 위치)
-                    geo.lon if geo else None,  # 지도 표시용 경도
+                    estimate.lat if estimate else None,  # 추정 위도 (목록·검색용 요약, 화면은 result_json에서 다시 계산)
+                    estimate.lon if estimate else None,  # 추정 경도
+                    estimate.confidence if estimate else None,  # 신뢰도
                     json.dumps(result_to_dict(result), ensure_ascii=False),  # 결과 전체
                 ),
             )  # 한 건 삽입
             result.id = cursor.lastrowid  # 부여된 번호를 결과에 기록
         return result.id  # 기록 번호
 
-    def update(self, result: LookupResult) -> bool:
-        """저장된 기록의 결과 전체를 바꾼다 (지연 측정·경로 추적을 덧붙일 때). 기록이 없으면 False."""
+    def update(self, result: LookupResult, estimate: Optional[LocationEstimate] = None) -> bool:
+        """저장된 기록의 결과 전체를 바꾼다 (측정·경로 추적을 덧붙일 때). 기록이 없으면 False."""
         if result.id is None:  # 저장된 적 없는 결과
             return False  # 바꿀 대상 없음
         min_rtt = result.latency.min_ms if result.latency else None  # 목록·검색용 요약 컬럼
+        est = (estimate.lat, estimate.lon, estimate.confidence) if estimate else (None, None, None)  # 추정 요약
         with self._db.connect() as conn:  # 연결 열기
             cursor = conn.execute(
-                "UPDATE lookups SET result_json = ?, min_rtt_ms = ? WHERE id = ?",
-                (json.dumps(result_to_dict(result), ensure_ascii=False), min_rtt, result.id),
+                "UPDATE lookups SET result_json = ?, min_rtt_ms = ?, est_lat = ?, est_lon = ?, confidence = ? WHERE id = ?",
+                (json.dumps(result_to_dict(result), ensure_ascii=False), min_rtt, *est, result.id),
             )  # 한 건 갱신
             return cursor.rowcount > 0  # 실제로 바뀌었는지 (그 사이 삭제됐으면 False)
 

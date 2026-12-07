@@ -89,6 +89,50 @@ class TraceReport:
 
 
 @dataclass(frozen=True)  # 생성 후 변경 불가
+class EdgeReport:
+    """엣지 확인 한 번의 결과 (증거 E3). 대상 IP에 HTTP HEAD를 보내 CDN 거점 헤더를 읽는다 (D3: 버튼을 눌렀을 때만)."""
+
+    measured_at: datetime  # 확인 시각(UTC)
+    status: str  # "found"(거점 코드 확인), "no_hint"(응답은 왔지만 거점 헤더 없음), "error"(응답 없음), "skipped"(사설 IP)
+    provider: Optional[str] = None  # 헤더로 알아낸 사업자 (예: "Cloudflare")
+    code: Optional[str] = None  # 거점 공항 코드 (예: "ICN"). 좌표는 볼 때 공항 표에서 찾음 (표가 갱신되면 옛 기록도 좋아짐)
+    header: Optional[str] = None  # 근거가 된 헤더 원문 (예: "CF-RAY: a664b030dc4257d8-ICN")
+    server: Optional[str] = None  # Server 헤더 (거점 헤더가 없을 때 사업자를 짐작하는 데 씀, 예: "AkamaiGHost")
+    http_status: Optional[int] = None  # HTTP 응답 코드 (거점 확인에는 403·500도 상관없음)
+    message: Optional[str] = None  # 실패 사유 등 안내 문구
+
+
+@dataclass(frozen=True)  # 생성 후 변경 불가
+class Evidence:
+    """위치 추정 근거 한 건. 저장하지 않고 볼 때마다 계산한다."""
+
+    kind: str  # "edge"(접속 거점), "cdn"(CDN 판별), "geo_db"(위치 DB), "rtt"(지연 반경), "last_hop"(마지막 홉)
+    summary: str  # 사람이 읽는 설명
+    role: str  # "chosen"(추정에 채택), "check"(검증에 사용), "rejected"(믿을 수 없어 버림), "info"(참고)
+    lat: Optional[float] = None  # 근거가 가리키는 위도
+    lon: Optional[float] = None  # 경도
+    radius_km: Optional[float] = None  # 반경 근거면 반경(km)
+
+
+@dataclass(frozen=True)  # 생성 후 변경 불가
+class LocationEstimate:
+    """여러 근거를 종합한 추정 위치 (설계 4.5절 규칙). 저장하지 않고 볼 때마다 계산한다."""
+
+    lat: Optional[float]  # 추정 위도, 모르면 None (반경만 있는 경우 등)
+    lon: Optional[float]  # 추정 경도
+    label: str  # 화면 제목 (예: "Seoul, KR — Cloudflare 접속 거점 ICN")
+    confidence: str  # "high" | "medium" | "low" | "unknown"
+    basis: str  # 채택한 근거: "edge" | "geo_db" | "last_hop" | "rtt" | "none"
+    db_status: str  # DB 위치 판정: "ok"(지연과 맞음) | "unverified"(확인 안 함) | "suspect"(지연상 불가능) | "ignored"(CDN이라 버림) | "none"(없음)
+    cdn: Optional[str] = None  # CDN 사업자 이름 (아니면 None)
+    is_anycast: bool = False  # DB 위치를 믿을 수 없는 주소인지 (애니캐스트, DB가 본사 주소를 적는 CDN 거점, 지연상 불가능한 DB 위치)
+    max_radius_km: Optional[float] = None  # 지연 측정의 물리적 상한 반경
+    evidences: List[Evidence] = field(default_factory=list)  # 근거 목록
+    warnings: List[str] = field(default_factory=list)  # 주의 문구
+    hint: Optional[str] = None  # 더 정확히 하려면 할 일 (예: 접속 측정 버튼)
+
+
+@dataclass(frozen=True)  # 생성 후 변경 불가
 class MeInfo:
     """내 공인 IP 정보와 지금 쓰는 내 위치."""
 
@@ -119,6 +163,7 @@ class LookupResult:
     warnings: List[str] = field(default_factory=list)  # 일부 항목이 실패한 사유 등
     latency: Optional[LatencyReport] = None  # 지연 측정 결과 (버튼을 눌렀을 때만, D12)
     trace: Optional[TraceReport] = None  # 경로 추적 결과 (D15)
+    edge: Optional[EdgeReport] = None  # 엣지 확인 결과 (접속 측정 버튼을 눌렀을 때만, D3)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # 조회 시각(UTC)
     id: Optional[int] = None  # 기록에 저장된 뒤의 번호
 
@@ -232,6 +277,15 @@ def _trace_from_dict(data: Optional[Dict[str, Any]]) -> Optional[TraceReport]:
     )
 
 
+def _edge_from_dict(data: Optional[Dict[str, Any]]) -> Optional[EdgeReport]:
+    """저장된 dict에서 엣지 확인 결과를 복원한다."""
+    if not data:  # 확인하지 않은 기록
+        return None  # 없음
+    values = _pick(EdgeReport, data)  # 아는 필드만
+    values["measured_at"] = datetime.fromisoformat(data["measured_at"])  # 문자열을 시각으로
+    return EdgeReport(**values)  # 결과
+
+
 def result_to_dict(result: LookupResult) -> Dict[str, Any]:
     """LookupResult를 JSON으로 저장할 수 있는 dict로 바꾼다."""
     data = asdict(result)  # 중첩된 데이터 클래스까지 dict로 변환
@@ -240,12 +294,14 @@ def result_to_dict(result: LookupResult) -> Dict[str, Any]:
         data["latency"]["measured_at"] = result.latency.measured_at.isoformat()  # 시각을 문자열로
     if result.trace is not None:  # 경로 추적 결과가 있으면
         data["trace"]["started_at"] = result.trace.started_at.isoformat()  # 시각을 문자열로
+    if result.edge is not None:  # 엣지 확인 결과가 있으면
+        data["edge"]["measured_at"] = result.edge.measured_at.isoformat()  # 시각을 문자열로
     data.pop("id", None)  # 번호는 테이블 컬럼으로 따로 관리
     return data  # 저장용 dict
 
 
 def result_from_dict(data: Dict[str, Any], record_id: Optional[int] = None) -> LookupResult:
-    """저장된 dict에서 LookupResult를 복원한다. 이전 버전 기록(latency·trace 없음)도 읽는다."""
+    """저장된 dict에서 LookupResult를 복원한다. 이전 버전 기록(latency·trace·edge 없음)도 읽는다."""
     geo = data.get("geo")  # 위치 정보 부분
     return LookupResult(
         target=Target(**_pick(Target, data["target"])),  # 조회 대상 복원
@@ -256,6 +312,7 @@ def result_from_dict(data: Dict[str, Any], record_id: Optional[int] = None) -> L
         warnings=list(data.get("warnings") or []),  # 경고 목록
         latency=_latency_from_dict(data.get("latency")),  # 지연 측정
         trace=_trace_from_dict(data.get("trace")),  # 경로 추적
+        edge=_edge_from_dict(data.get("edge")),  # 엣지 확인 (5단계 이전 기록에는 없음)
         created_at=datetime.fromisoformat(data["created_at"]),  # 문자열을 시각으로
         id=record_id,  # 기록 번호
     )

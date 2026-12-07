@@ -1,4 +1,4 @@
-// 상세 패널의 '측정' 부분: [지연 측정] [경로 추적] 버튼, 지연 결과, 홉 표. 외부 문자열은 textContent로만 넣는다.
+// 상세 패널의 '측정' 부분: [접속 측정] [경로 추적] 버튼, 지연·CDN 거점 결과, 홉 표. 외부 문자열은 textContent로만 넣는다.
 
 import { geodesicRing } from './geodesic.js'; // 원을 그릴 수 있는지 확인
 
@@ -46,13 +46,24 @@ function originText(origin) {
   return origin.source === 'manual' ? `직접 지정 (${where})` : `내 IP 위치 (${where})`; // 출처
 }
 
-// 지연 측정 결과 표
+// CDN 거점 확인 결과 글자 (edge: 서버 응답의 result.edge, place는 서버가 공항 표에서 찾은 도시)
+function edgeText(edge) {
+  if (edge.status === 'found') {
+    const where = edge.place ? ` (${edge.place.city}, ${edge.place.country_code})` : ' (공항 표에 없는 코드)'; // 도시
+    return `${edge.provider} ${edge.code}${where} — ${edge.header}`; // 사업자, 거점, 근거 헤더
+  }
+  const server = edge.server ? ` (Server: ${edge.server})` : ''; // 거점 헤더가 없을 때 짐작용
+  return `${edge.message || '확인 못 함'}${server}`; // 실패·없음·건너뜀
+}
+
+// 접속 측정 결과 표 (지연 + CDN 거점)
 function latencyBlock(result, factors) {
   const box = el('div', 'probe-block'); // 묶음
-  box.append(el('h4', '', '지연 측정')); // 제목
+  box.append(el('h4', '', '접속 측정')); // 제목
   const dl = el('dl', 'detail-grid'); // 표
   const row = (label, value) => dl.append(el('dt', '', label), el('dd', '', value)); // 한 줄 추가
   for (const r of result.latency.results) row(methodLabel(r.method), methodText(r)); // 방법별
+  if (result.edge) row('CDN 거점', edgeText(result.edge)); // 응답 헤더로 확인한 접속 거점 (5단계 이전 기록에는 없음)
   const view = result.latency_view || {}; // 서버 계산값
   if (view.min_ms != null) {
     const origin = result.latency.origin; // 원의 중심
@@ -111,9 +122,11 @@ export function renderProbeSection(result, handlers, probe, factors) {
   const saved = result.id != null; // 기록에 저장된 결과만 측정 가능 (결과를 덧붙일 곳)
   const why = saved ? '' : '기록에 저장되지 않은 결과라 측정할 수 없습니다.'; // 비활성 사유
   const bar = el('div', 'probe-bar'); // 버튼 줄
-  bar.append(button(probe.latencyBusy ? '측정 중…' : '지연 측정', {
-    disabled: !saved || probe.latencyBusy, title: why || 'TCP 연결과 ping으로 왕복 시간을 잽니다 (몇 초)', onClick: handlers.onLatency,
-  })); // 지연 측정
+  bar.append(button(probe.latencyBusy ? '측정 중…' : '접속 측정', {
+    disabled: !saved || probe.latencyBusy,
+    title: why || 'TCP 연결·ping으로 왕복 시간을 재고, HTTP 응답 헤더로 CDN 접속 거점을 확인합니다 (몇 초)',
+    onClick: handlers.onLatency,
+  })); // 접속 측정 (지연 + 엣지 확인, D3)
   if (probe.tracing) {
     bar.append(button('추적 중지', { onClick: handlers.onStopTrace })); // 중지
   } else {

@@ -3,16 +3,22 @@
 from dataclasses import asdict  # 데이터 클래스 → dict
 from typing import Any, Dict, Optional  # 타입 표기
 
+from getip.cdn import airports  # 거점 코드 → 도시 (엣지 결과 표시용)
+from getip.estimate.estimator import estimate  # 위치 추정 (CLI와 공용)
 from getip.estimate.rtt import latency_summary  # 지연 요약 (CLI와 공용)
 from getip.models import (ConnectionSnapshot, GeoInfo, HistoryEntry, LookupResult, MeInfo, Origin,  # 데이터 클래스
                           TraceEvent, TraceReport, result_to_dict)
 
 
 def result_json(result: LookupResult) -> Dict[str, Any]:
-    """조회 결과 전체. 저장 형식에 기록 번호와 지연 요약을 더한다."""
+    """조회 결과 전체. 저장 형식에 기록 번호, 지연 요약, 추정 위치, 엣지 거점 도시를 더한다."""
     data = result_to_dict(result)  # 저장용과 같은 모양 (시각은 ISO 문자열)
     data["id"] = result.id  # 화면에서 기록 강조·삭제에 쓰는 번호
     data["latency_view"] = latency_summary(result)  # 반경·거리 계산 결과 (계산식은 서버 한곳에만 둠)
+    data["estimate"] = asdict(estimate(result))  # 추정 위치·신뢰도·근거 (저장하지 않고 매번 계산)
+    if result.edge is not None:  # 엣지 확인 결과가 있으면
+        place = airports.lookup(result.edge.code)  # 거점 도시
+        data["edge"]["place"] = asdict(place) if place else None  # 화면이 "ICN (Seoul, KR)"처럼 쓰게 함
     return data  # JSON 응답 본문
 
 

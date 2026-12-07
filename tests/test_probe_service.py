@@ -85,19 +85,47 @@ def test_me_reports_error_but_keeps_manual(origins, provider):
 
 # --- 지연 측정 ---
 
-def test_measure_latency_saves_with_origin(service, origins, record):
+def test_measure_saves_latency_edge_and_origin(service, origins, record):
     probe = make_probe(service, origins)  # 서비스
-    result = probe.measure_latency(record.id)  # 측정
+    result = probe.measure(record.id)  # 측정
     assert result.latency.min_ms == 12.0 and result.latency.origin.source == "ip-api"  # 결과와 측정 위치
     saved = service.history.get(record.id)  # 저장된 기록
     assert saved.latency == result.latency  # 기록에 덧붙음 (JSON 왕복 후에도 같음)
     with service.history._db.connect() as conn:  # 요약 컬럼 확인
         assert conn.execute("SELECT min_rtt_ms FROM lookups WHERE id=?", (record.id,)).fetchone()[0] == 12.0  # 목록용
+    assert saved.edge.status == "no_hint"  # 엣지 확인도 함께 저장 (conftest의 가짜 응답)
 
 
-def test_measure_latency_unknown_record(service, origins):
+def test_measure_edge_found_updates_estimate_columns(service, origins, record):
+    from datetime import datetime, timezone  # 확인 시각
+
+    from getip.models import EdgeReport  # 결과
+
+    calls = []  # 엣지 확인에 들어온 IP
+    def fake_edge(ip):  # 거점을 찾은 응답
+        calls.append(ip)  # 기록
+        return EdgeReport(datetime.now(timezone.utc), "found", "Cloudflare", "NRT", "CF-RAY: abc-NRT", "cloudflare", 403)  # 도쿄 나리타
+
+    probe = ProbeService(service.history, service.geo, origins, measure=lambda ip: [], probe_edge=fake_edge)  # 지연 응답 없음
+    result = probe.measure(record.id)  # 측정
+    assert calls == ["8.8.8.8"] and result.edge.code == "NRT"  # 공인 IP라 확인함
+    with service.history._db.connect() as conn:  # 요약 컬럼
+        lat, conf = conn.execute("SELECT est_lat, confidence FROM lookups WHERE id=?", (record.id,)).fetchone()  # 추정 좌표·신뢰도
+    assert 35 < lat < 36 and conf == "high"  # 나리타 좌표로 갱신
+
+
+def test_measure_skips_edge_for_private_ip(service, origins):
+    calls = []  # 엣지 확인 호출
+    probe = ProbeService(service.history, service.geo, origins, measure=lambda ip: [],
+                         probe_edge=lambda ip: calls.append(ip))  # 불리면 기록
+    record = service.lookup(normalize("192.168.0.1"), "192.168.0.1", ["192.168.0.1"])  # 공유기 주소
+    result = probe.measure(record.id)  # 측정
+    assert calls == [] and result.edge.status == "skipped"  # 사설 IP에는 HTTP를 보내지 않음
+
+
+def test_measure_unknown_record(service, origins):
     with pytest.raises(RecordNotFoundError):  # 없는 기록
-        make_probe(service, origins).measure_latency(999)  # 측정
+        make_probe(service, origins).measure(999)  # 측정
 
 
 # --- 경로 추적 ---

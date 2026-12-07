@@ -48,7 +48,7 @@ def test_lookup_rate_limit_becomes_warning(service, provider):
 
 
 def test_lookup_survives_history_failure(service, monkeypatch):
-    def broken(result):
+    def broken(result, estimate=None):
         raise sqlite3.OperationalError("database is locked")  # 저장 실패 흉내
 
     monkeypatch.setattr(service.history, "save", broken)  # 저장 함수 교체

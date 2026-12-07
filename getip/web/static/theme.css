@@ -24,6 +24,10 @@
   --marker-conn: light-dark(#0f8a6a, #3dd6a8);   /* 프로그램 연결 마커 */
   --rtt: light-dark(#7c3aed, #b794f6);           /* 지연 반경 원 (4단계) */
   --trace: light-dark(#d97706, #f5a524);         /* 경로 추적선·홉 마커 (4단계) */
+  --marker-db: light-dark(#7d8794, #8d96a3);     /* 믿지 않는 DB 위치 마커 (5단계, 회색) */
+  --ok: light-dark(#0f7a5c, #3dd6a8);            /* 신뢰도 높음 배지 (5단계) */
+  --ok-bg: light-dark(#e3f5ee, #163a30);         /* 신뢰도 높음 배지 바탕 */
+  --info-bg: light-dark(#e8effd, #1e2b44);       /* 신뢰도 보통 배지 바탕 */
 }
 
 /* 사용자가 직접 고른 테마는 OS 설정과 무관하게 고정 */

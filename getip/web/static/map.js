@@ -49,7 +49,8 @@ export class GeoMap {
     this.theme = 'light'; // 현재 실제 테마
     this.me = null; // 내 위치 마커
     this.meLatLng = null; // 내 좌표
-    this.target = null; // 조회 대상 마커
+    this.target = null; // 조회 대상 마커 (추정 위치)
+    this.dbMarker = null; // 추정에 쓰지 않은 DB 위치 마커 (회색, 5단계)
     this.route = null; // 연결선
     this.connLayer = null; // 프로그램 연결 마커 묶음
     this.connMarkers = []; // 강조 처리용 마커 정보
@@ -112,21 +113,46 @@ export class GeoMap {
     });
   }
 
-  // 조회 결과 표시. 좌표가 없으면 false
+  // 좌표를 내 위치 쪽 지도 사본으로 옮긴 [위도, 경도] (태평양을 건너는 선이 짧게 보이게)
+  nearMe(lat, lon) {
+    return this.meLatLng ? [lat, nearLon(this.meLatLng[1], lon)] : [lat, lon]; // 내 위치를 모르면 그대로
+  }
+
+  // 조회 결과 표시. 빨간 원 = 추정 위치(result.estimate), 회색 점선 원 = 추정에 쓰지 않은 DB 위치.
+  // 표시할 좌표가 하나도 없으면 false (반경 원만 있는 경우 등)
   showResult(result) {
     this.clearTarget(); // 이전 대상 제거
-    const geo = result.geo; // 위치 정보
-    if (!geo || geo.lat == null || geo.lon == null) return false; // 표시할 좌표 없음
-    let latlng = [geo.lat, geo.lon]; // 대상 좌표
-    if (this.meLatLng) latlng = [geo.lat, nearLon(this.meLatLng[1], geo.lon)]; // 내 위치 쪽 지도 사본으로 옮김
-    const tip = tooltipContent(`${result.target.host} (${result.ip})`, placeText(geo)); // 툴팁 내용
-    this.target = inEveryWorld((dx) => L.circleMarker(shift(latlng, dx), { radius: 9, className: 'mk-target' }) // 빨간 원
-      .bindTooltip(tip.cloneNode(true), { direction: 'top' })).addTo(this.map); // 사본마다 (경도를 옮겼으면 원래 세계에도 보이게)
+    const est = result.estimate || {}; // 서버가 계산한 추정 (5단계 이전 응답이면 빈 객체)
+    const geo = result.geo || {}; // 위치 DB
+    const hasEst = est.lat != null && est.lon != null; // 추정 지점이 있는지
+    const hasDb = geo.lat != null && geo.lon != null; // DB 좌표가 있는지
+    const legacy = !result.estimate; // 추정이 없는 응답 → 예전처럼 DB 위치를 대상으로
+    const points = []; // 화면에 담을 좌표
+    const title = `${result.target.host} (${result.ip})`; // 툴팁 제목
+    if (hasEst || (legacy && hasDb)) {
+      const latlng = hasEst ? this.nearMe(est.lat, est.lon) : this.nearMe(geo.lat, geo.lon); // 대상 좌표
+      const sub = hasEst ? `추정: ${est.label}` : placeText(geo); // 툴팁 내용
+      const tip = tooltipContent(title, sub); // 툴팁
+      this.target = inEveryWorld((dx) => L.circleMarker(shift(latlng, dx), { radius: 9, className: 'mk-target' }) // 빨간 원
+        .bindTooltip(tip.cloneNode(true), { direction: 'top' })).addTo(this.map); // 사본마다 (경도를 옮겼으면 원래 세계에도 보이게)
+      points.push(latlng); // 화면 범위에 포함
+      if (this.meLatLng) {
+        this.route = inEveryWorld((dx) => L.polyline([shift(this.meLatLng, dx), shift(latlng, dx)], { className: 'mk-route', interactive: false })).addTo(this.map); // 점선
+      }
+    }
+    if (hasDb && !legacy && est.basis !== 'geo_db') {
+      const latlng = this.nearMe(geo.lat, geo.lon); // DB 좌표
+      const why = { ignored: 'CDN이라 추정에 쓰지 않음', suspect: '지연상 불가능한 위치', none: '' }[est.db_status] || '추정에 쓰지 않음'; // 회색인 이유
+      const tip = tooltipContent(`DB 위치: ${placeText(geo)}`, `${title}\n${why}`); // 툴팁
+      this.dbMarker = inEveryWorld((dx) => L.circleMarker(shift(latlng, dx), { radius: 7, className: 'mk-db' }) // 회색 점선 원
+        .bindTooltip(tip.cloneNode(true), { direction: 'top' })).addTo(this.map); // 사본마다
+      if (!points.length) points.push(latlng); // 추정 지점이 없을 때만 화면을 DB 쪽으로 (멀리 있는 틀린 위치로 끌려가지 않게)
+    }
+    if (!points.length) return false; // 표시할 좌표 없음
     if (this.meLatLng) {
-      this.route = inEveryWorld((dx) => L.polyline([shift(this.meLatLng, dx), shift(latlng, dx)], { className: 'mk-route', interactive: false })).addTo(this.map); // 점선
-      this.map.fitBounds(L.latLngBounds([this.meLatLng, latlng]), { padding: [60, 60], maxZoom: 8 }); // 둘 다 보이게
+      this.map.fitBounds(L.latLngBounds([this.meLatLng, ...points]), { padding: [60, 60], maxZoom: 8 }); // 모두 보이게
     } else {
-      this.map.setView(latlng, TARGET_ZOOM); // 대상으로 이동
+      this.map.setView(points[0], TARGET_ZOOM); // 대상으로 이동
     }
     return true; // 표시함
   }
@@ -184,7 +210,7 @@ export class GeoMap {
 
   // 조회 대상 마커·선·반경·경로를 보이거나 숨긴다 (연결 탭에서는 숨김)
   setTargetVisible(show) {
-    for (const layer of [this.target, this.route, this.rttLayer, this.traceLayer]) {
+    for (const layer of [this.target, this.dbMarker, this.route, this.rttLayer, this.traceLayer]) {
       if (!layer) continue; // 없는 레이어
       if (show) layer.addTo(this.map); // 다시 표시
       else layer.remove(); // 숨김
@@ -246,8 +272,10 @@ export class GeoMap {
   clearTarget() {
     this.clearProbe(); // 원·경로도 함께 제거
     if (this.target) this.target.remove(); // 대상 마커 제거
+    if (this.dbMarker) this.dbMarker.remove(); // DB 위치 마커 제거
     if (this.route) this.route.remove(); // 연결선 제거
     this.target = null; // 비움
+    this.dbMarker = null; // 비움
     this.route = null; // 비움
   }
 

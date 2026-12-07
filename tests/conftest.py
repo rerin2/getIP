@@ -48,6 +48,18 @@ class FakeProvider:
         return {ip: make_geo(ip) for ip in ips if ip not in self.unknown}  # 정보가 있는 IP만
 
 
+@pytest.fixture(autouse=True)
+def no_edge_network(monkeypatch):
+    """모든 테스트에서 엣지 확인(HTTP HEAD)이 실제 네트워크로 나가지 않게 가짜로 바꾼다."""
+    from datetime import datetime, timezone  # 확인 시각
+
+    from getip.cdn import edge_hint  # 대상 모듈
+    from getip.models import EdgeReport  # 결과
+
+    fake = lambda ip, timeout=3: EdgeReport(datetime.now(timezone.utc), "no_hint", message="테스트용 가짜 응답")  # 거점 없음
+    monkeypatch.setattr(edge_hint, "probe", fake)  # 교체
+
+
 @pytest.fixture
 def database(tmp_path):
     return Database(tmp_path / "test.db")  # 테스트마다 새 임시 DB

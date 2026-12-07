@@ -7,7 +7,8 @@ a = Analysis(
     ['getip_app.py'],  # 창 모드 진입점 (출력 대체 후 getip.desktop 실행)
     pathex=[],
     binaries=[],
-    datas=[('getip/web/static', 'getip/web/static')],  # 화면 파일 (app.py가 패키지 옆 static/을 읽음)
+    datas=[('getip/web/static', 'getip/web/static'),  # 화면 파일 (app.py가 패키지 옆 static/을 읽음)
+           ('getip/cdn/data', 'getip/cdn/data')],  # CDN 거점 코드 → 좌표 표 (cdn/airports.py가 패키지 옆 data/를 읽음)
     hiddenimports=[],  # uvicorn·webview·clr은 pyinstaller-hooks-contrib 훅이 처리
     hookspath=[],
     hooksconfig={},

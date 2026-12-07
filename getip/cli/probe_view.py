@@ -1,7 +1,9 @@
-"""CLI 지연 측정 화면 ('l' 명령). 마지막으로 조회한 기록에 지연 측정 결과를 덧붙인다 (D12: 사용자가 명령했을 때만)."""
+"""CLI 접속 측정 화면 ('l' 명령). 마지막으로 조회한 기록에 지연·CDN 거점 결과를 덧붙인다 (D12·D3: 사용자가 명령했을 때만)."""
 
 from typing import Callable, List, Optional  # 타입 표기
 
+from getip.cli.estimate_view import CONFIDENCE_TEXT, format_edge  # 엣지 결과 한 줄, 신뢰도 글자
+from getip.estimate.estimator import estimate  # 측정 후 추정 위치
 from getip.estimate.rtt import latency_summary  # 반경·거리 요약
 from getip.models import LatencyResult, LookupResult, TraceReport  # 데이터 클래스
 from getip.services.probe import ProbeService, RecordNotFoundError  # 측정 서비스
@@ -57,20 +59,25 @@ def format_trace_summary(trace: Optional[TraceReport]) -> Optional[str]:
 
 
 def handle_latency(probe: ProbeService, last: Optional[LookupResult], out: Callable[[str], None] = print) -> Optional[LookupResult]:
-    """마지막 조회 기록의 지연을 재고 출력한다. 갱신된 결과를 돌려준다 (없으면 None)."""
+    """마지막 조회 기록을 접속 측정(지연 + CDN 거점)하고 출력한다. 갱신된 결과를 돌려준다 (없으면 None)."""
     if last is None or last.id is None:  # 이번 실행에서 저장된 조회가 없음
-        out("[!] 먼저 도메인이나 IP를 조회하세요. 마지막 조회 결과의 지연을 잽니다.")  # 안내
+        out("[!] 먼저 도메인이나 IP를 조회하세요. 마지막 조회 결과를 측정합니다.")  # 안내
         return None  # 할 일 없음
-    out(f"\n[*] {last.ip} 지연 측정 중... (TCP 연결 + ping, 몇 초 걸립니다)")  # 진행 안내
+    out(f"\n[*] {last.ip} 접속 측정 중... (TCP 연결 + ping + HTTP 헤더, 몇 초 걸립니다)")  # 진행 안내
     out(f"[*] {ACTIVE_NOTICE}")  # 능동 접속 안내
     try:
-        result = probe.measure_latency(last.id)  # 측정 + 기록 저장
+        result = probe.measure(last.id)  # 측정 + 기록 저장
     except RecordNotFoundError:  # 그 사이 기록이 삭제됨
         out("[!] 기록이 삭제되어 측정 결과를 저장할 수 없습니다. 다시 조회하세요.")  # 안내
         return None  # 실패
     out(_LINE)  # 위 구분선
-    for line in format_latency(result):  # 결과 줄
+    for line in format_latency(result):  # 지연 결과 줄
         out(line)  # 출력
+    edge = format_edge(result.edge)  # CDN 거점 한 줄
+    if edge:  # 있으면
+        out(edge)  # 출력
+    est = estimate(result)  # 측정을 반영한 추정
+    out(f"추정 위치: {est.label} (신뢰도 {CONFIDENCE_TEXT.get(est.confidence, est.confidence)})")  # 결론 한 줄
     out(_LINE)  # 아래 구분선
     out(f"[*] 기록 #{result.id}에 저장되었습니다.")  # 저장 안내
     return result  # 갱신된 결과

@@ -116,11 +116,11 @@ def create_app(service: LookupService, settings: SettingsStore, token: str,
             raise HTTPException(400, f"{parsed.host}의 IP 목록에 없는 주소입니다: {ip}")  # 거부
         return serialize.result_json(service.lookup(parsed, ip, ips))  # 조회 + 저장 결과
 
-    @app.post("/api/lookup/{record_id}/latency")
-    def latency_measure(record_id: int):
-        """기록의 IP로 지연을 재서 그 기록에 덧붙인다 (D12: 버튼을 눌렀을 때만)."""
+    @app.post("/api/lookup/{record_id}/measure")
+    def measure(record_id: int):
+        """접속 측정: 기록의 IP로 지연과 CDN 거점을 확인해 그 기록에 덧붙인다 (D12·D3: 버튼을 눌렀을 때만)."""
         try:
-            return serialize.result_json(probe.measure_latency(record_id))  # 측정 + 저장 결과
+            return serialize.result_json(probe.measure(record_id))  # 측정 + 저장 결과
         except RecordNotFoundError as exc:  # 없는 기록
             raise HTTPException(404, str(exc)) from exc  # 404
 
